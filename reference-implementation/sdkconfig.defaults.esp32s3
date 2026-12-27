@@ -1,0 +1,2 @@
+# Most S3 boards have only the chip's own USB connector.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

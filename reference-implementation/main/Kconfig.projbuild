@@ -1,0 +1,100 @@
+menu "DEVIlink reference"
+
+    config DEVILINK_TX_ALLOWED
+        bool "Include the transmit code (needed for controller mode)"
+        default y
+        help
+            With n the image can only listen: it contains no code that
+            transmits, and controller mode is refused. With y it still
+            transmits nothing until the controller mode is chosen on the
+            console and confirmed.
+
+    menu "CC1101 wiring"
+
+        config DEVILINK_PIN_SCLK
+            int "SCLK GPIO"
+            default 18 if IDF_TARGET_ESP32
+            default 12 if IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32S2
+            default 6
+
+        config DEVILINK_PIN_MOSI
+            int "MOSI (SI) GPIO"
+            default 23 if IDF_TARGET_ESP32
+            default 11 if IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32S2
+            default 7
+
+        config DEVILINK_THREE_WIRE
+            bool "3-wire SPI: SI and SO share the MOSI GPIO"
+            default n
+            help
+                For boards with too few free pins. The CC1101's SI goes to
+                the MOSI GPIO directly and its SO to the same GPIO through a
+                resistor of about 1 kohm.
+
+        config DEVILINK_PIN_MISO
+            int "MISO (SO) GPIO"
+            depends on !DEVILINK_THREE_WIRE
+            default 19 if IDF_TARGET_ESP32
+            default 13 if IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32S2
+            default 2
+
+        config DEVILINK_PIN_CS
+            int "CSn GPIO"
+            default 5 if IDF_TARGET_ESP32
+            default 10
+
+        config DEVILINK_SPI_KHZ
+            int "SPI clock, kHz"
+            range 100 6500
+            default 5000
+            help
+                The CC1101 takes 6.5 MHz at most in burst access. Lower it
+                for long or loose wiring. The register read-back at start
+                tells if the wiring can't keep up.
+
+    endmenu
+
+    config DEVILINK_TX_ASYNC
+        bool "Send data frames in asynchronous mode (recommended, needs GDO0)"
+        depends on DEVILINK_TX_ALLOWED
+        depends on SOC_RMT_SUPPORT_DMA || IDF_TARGET_ESP32
+        default y
+        help
+            The RMT peripheral then clocks the bits into the CC1101's GDO0
+            pin at exactly 40.000 kbps, and a busy CPU can't break a frame.
+            With n, frames are sent 5x oversampled through the FIFO, which
+            is 244 ppm slow: enough for the devices tested, and it needs no
+            extra wire.
+            See cc1101-zwave-phy.md, section 4.
+
+            The wiring is tested when transmit is turned on; if the test
+            fails, 5x oversampling is used instead.
+
+    config DEVILINK_PIN_GDO0
+        int "GDO0 GPIO (-1: GDO0 tied to MOSI through 10 kohm)"
+        depends on DEVILINK_TX_ASYNC
+        default -1
+
+    menu "Controller"
+
+        config DEVILINK_KP
+            int "Proportional gain, demand steps per degree C"
+            range 1 1000
+            default 130
+            help
+                Demand runs 0-255. With 130, and 960 minutes below, the loop
+                follows the original CC's demand closely in the one house
+                studied. The original is said to learn the house, so another
+                house may need other values.
+
+        config DEVILINK_TI_MIN
+            int "Integral time, minutes (0 = no integral)"
+            range 0 10000
+            default 960
+            help
+                How slowly the steady demand a room needs to hold its setpoint
+                is built up; longer is gentler. See the note on 130 above.
+
+    endmenu
+
+endmenu

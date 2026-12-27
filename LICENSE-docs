@@ -1,0 +1,38 @@
+Documentation license
+
+Copyright (c) 2026 Andreas Öhman
+
+The documents in this repository (all *.md files, except
+my-own-controller-with-advanced-features.md) are licensed under the Creative
+Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
+
+  Summary: https://creativecommons.org/licenses/by-sa/4.0/
+  Legal code: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+You are free to share (copy and redistribute in any medium or format) and to
+adapt (remix, transform and build upon) the material for any purpose, even
+commercially, under these terms:
+
+  - Attribution: give appropriate credit, provide a link to the license, and
+    indicate if changes were made.
+  - ShareAlike: if you remix, transform or build upon the material, you must
+    distribute your contributions under the same license as the original.
+
+Code in the documents: the code listings, register values, example frames and
+test vectors in the documents are also available under the MIT License (see
+LICENSE). For those parts you may choose either license, so you can use them in
+your own software without the ShareAlike condition.
+
+Not covered by this license:
+
+  - my-own-controller-with-advanced-features.md and the pictures in images/:
+    all rights reserved. The ideas in them are free to use; to reuse the text or
+    pictures, please ask.
+  - Quotations from Danfoss and DEVI manuals, technical papers and product
+    documents, and any other quoted third-party material. These remain the
+    property of their respective owners and are quoted for reference.
+  - macverify.py and the code in reference-implementation/, which are licensed
+    separately under the MIT License (see LICENSE).
+
+DEVIlink and Danfoss Link are trademarks of their respective owners. This
+project is not affiliated with or endorsed by Danfoss or DEVI.
