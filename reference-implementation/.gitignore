@@ -1,0 +1,6 @@
+build/
+sdkconfig
+sdkconfig.old
+test/host_test
+test/host_test.exe
+test/*.pdb
