@@ -335,15 +335,17 @@ polls, which keeps the RS's battery use low. **confirmed** [PS §1, §6.2]
 - The RS polls with a short routine block (writes temperature and battery, reads state), and with a
   full 15-register block when it needs to refresh its display, for example after a button press or a
   state change on the CC. **confirmed** [PS §5.2]
-- A change made on the CC therefore shows up on the RS at its next check-in. The polling interval
-  varied between about 1.5 and 40 minutes in the captures. **confirmed** [PS §5.2]
+- A change made on the CC therefore shows up on the RS at its next check-in, up to 30 minutes later.
+  The CC sets the interval (FR-16). **confirmed** [PS §5.2]
 - Additional RS icons per [UG]: low battery, and "shown during network test" (out of scope).
 
 ### FR-13 Room monitoring
 
 - The CC shows each room's measured temperature (from the RS) on the room view. *documented* [UG]
 - The CC keeps the most recent RS and FT readings. Each reading is treated as valid until the next
-  one arrives, which may be tens of minutes later. **confirmed** [PS §5.2]
+  one arrives, up to 30 minutes later for an RS. **confirmed** [PS §5.2]
+- An RS checks its air every 5 minutes, and reports early if it has moved 0.20 °C or more since its
+  last report. So the air in a silent room is within 0.20 °C of the last reading. *inferred* [PS §5.2]
 - Readings outside 7.00–35.00 °C are sentinels or corruption, not measurements, and must be
   discarded. Every frame must pass its MAC check before its values are used. **confirmed** [PS §4, §7]
 
@@ -370,8 +372,13 @@ polls, which keeps the RS's battery use low. **confirmed** [PS §1, §6.2]
 ### FR-16 Periodic housekeeping
 
 - Every **4 hours**, counted from boot, the CC writes `0x7019` to every FT. **confirmed** [PS §5.3]
-- Once per boot, it writes `0x0320`/`0x0321` to every RS. **confirmed** [PS §5.3]. The meaning of
-  both registers is unknown. open
+- Once per boot, it writes `0x0320`/`0x0321` to every RS. **confirmed** [PS §5.3]. Both are times in
+  seconds [PS §5.2]:
+  - `0x0320` = 1800, the **report interval**: how long after its last report an RS sends the next.
+    **confirmed**
+  - `0x0321` = 300, the **measuring interval**: how often it checks for a change of 0.20 °C, which it
+    reports early. *inferred*
+- A replacement controller should write both at boot too. An RS keeps its values while the CC is away.
 
 ### FR-17 Settings
 
@@ -429,7 +436,8 @@ radio. **confirmed** except where marked [PS §5.5, §5.6, §6.4]
 | FT poll and demand write | every 4 min per FT | **confirmed** |
 | Demand reaction to an RS setpoint change | 0.7–5.0 s | **confirmed** |
 | Demand reaction to a CC-side change | ≤ 4 min (next slot) | **confirmed** |
-| RS report interval | ~1.5 to ~40 min, varies by regime | **confirmed** |
+| RS report interval | 30 min, set by the CC (`0x0320`). Once seen at 67–115 s | **confirmed** |
+| RS early report | after a change of 0.20 °C, checked every 5 min (`0x0321`) | *inferred* |
 | RS retry rate without a CC | ~3× normal | **confirmed** |
 | Device-missing alarm | 90 min | *documented* |
 | `0x7019` sweep | every 4 h from boot | **confirmed** |
@@ -798,8 +806,8 @@ Open before relying on it (section 9):
    the reference unit.
 6. **Low-battery alarm threshold** (FR-14).
 7. **Floor-sensor-only control mode** (FR-10): not present in the reference installation.
-8. **`0x0320`/`0x0321`** written at boot, and the second register bank `0x0305`–`0x0307`
-   [PS §7, §11].
+8. **The second register bank** `0x0305`–`0x0307`, where the RS's 0.20 °C threshold comes from, and
+   why the CC once put its RS units on short report intervals [PS §7, §11].
 9. **Injected setpoints** (section 8.6): does the CC accept an unsolicited `0x0301` write, does
    the real RS undo it, and how is the address collision handled?
 10. **The SCM's radio command** (section 8.4): to be found in `CCForms.dll` / `CCInterface.dll`.
