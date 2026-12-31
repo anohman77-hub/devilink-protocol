@@ -468,7 +468,7 @@ about 0.1 s. An RS sends two request shapes:
 
 | shape | contents | when |
 |---|---|---|
-| `2w/8r` | writes `0x0300` (air temperature) and `0x030F` (battery); reads `7001 7003 03F0 7100 0323 0326 0327 0304` | the routine report |
+| `2w/8r` | writes `0x0300` (air temperature) and `0x030F` (battery); reads `7001 7003 03F0 7100 0323 0326 0327 0304` | the routine report, at the interval the CC has set (below) |
 | `0w/15r` | reads all of those **plus `0301 0302 0303 0305 0306 0307 0325`** | display refresh only: after a button press, or after the CC changes the room's state (on/off, a hold) |
 
 A setpoint change at the buttons is sent as a third shape: the `2w/8r` request with `0x0301`
@@ -484,13 +484,63 @@ CC -> RS   10 14 0f 0d 00  01 0000 0000 0000 0028 0000 0000 08c0                
 **The setpoint is rarely on the air** (section 10.3). `0x0301` only travels in an RS write or
 in the `0w/15r` block. A room nobody touches can go a whole day without sending either.
 
-**The report rate varies widely.** Observed steady rates were about every 1.5–2 minutes per RS,
-and in a later period about every 40 minutes. What sets the rate is not established. It may be
-linked to the `0x50` answer (5.4). The CC's view of a room can therefore be up to ~40 minutes
-old. A replacement controller should treat each reading as valid until the next one arrives.
+#### When an RS reports
 
-An RS whose CC does not answer **retries hard**, about three times its normal rate, which costs
-battery (section 9).
+The CC sets it, with two registers that it writes to every RS at boot (section 5.3). Both are in
+**seconds**:
+
+| register | at boot | meaning | status |
+|---|---|---|---|
+| `0x0320` | 1800 (`0x0708`) | **report interval**: the RS reports this long after its last report | **confirmed** |
+| `0x0321` | 300 (`0x012C`) | **measuring interval**: in between, the RS checks this often, and reports early if its air has moved **0.20 °C or more**, up or down, since its last report | *inferred* |
+
+So an RS reports every 30 minutes, and up to every 5 minutes while the air in its room is
+changing, for example after a window is opened. An early report starts both intervals again.
+
+**Evidence for `0x0320`.** Once, a CC wrote short intervals to all but one of its RS units, a
+different one to each, with `0x0321` always one higher. They kept them for more than a day, until
+the CC restarted and wrote 1800/300 again:
+
+| `0x0320` written | the RS then polled every |
+|---|---|
+| 67 | 78 s |
+| 70 | 81 s |
+| 76 | 87 s |
+| 80 | 91 s |
+| 85 | 96 s |
+| 92 | 103 s |
+| 98 | 109 s |
+| 114 | 125 s |
+| 115 | 126 s |
+| 1800 | 1800 s |
+
+The short ones are each **11 s longer** than the value, in 99 % of more than 5,000 polls. Those RS
+units were answered with `0x50`, and the one on 1800 with `0x10`. While the CC was switched off and
+nothing answered them, the same units polled only 1–4 s over their value. *Inferred*: after a `0x50`
+answer an RS keeps listening for about 11 s (5.4), and only then sleeps for the interval. Why the
+CC wrote the short intervals is not known. It happened around the time a device was added.
+
+**Evidence for `0x0321` and the 0.20 °C.** With 1800/300, 97–99 % of the gaps of up to 30 minutes
+are a whole number of 5 minutes to within 1 s, most of them to 0.1 s. In a log of more than 9,000
+reports, about 4 % came early, and all but one of those after a change of at least 0.20 °C, often
+exactly that. The change counts from the last report, not from the last check, so a slow drift is
+reported after 10 to 25 minutes. The same pattern shows with the original CC and with a replacement
+controller. It is only *inferred* because `0x0321` has not been seen with another value that could
+take effect: when it was above `0x0320`, the report always came first.
+
+**For a replacement controller:**
+- write both registers at boot, as the CC does. An RS keeps its values while the CC is away;
+- treat each reading as valid until the next one arrives. With 1800/300, an RS that is silent has
+  air within 0.20 °C of its last report, as of its last check. Only after 30 minutes without a
+  report is something wrong;
+- a shorter `0x0321` should give faster notice of a change, at the cost of battery. This is
+  untested.
+
+A sniffer that misses reports sees gaps of 60 or 90 minutes, which can make the interval look
+longer than it is.
+
+An RS whose CC does not answer **retries hard**, sending about three times as many requests as
+before, which costs battery (section 9).
 
 ### 5.3 Boot - **confirmed**
 
@@ -510,7 +560,8 @@ So each FT is zeroed and read back, then given a full normal slot, within the sa
 
 **The RS round** starts after the walk. At each RS's next poll the CC answers with sub-protocol
 `0x50` instead of `0x10`, which keeps the RS listening (5.4). About 100 ms later it writes
-`0x0320 = 0x0708` and `0x0321 = 0x012C`, and the RS sends the empty "done" response. Every RS
+`0x0320 = 0x0708` and `0x0321 = 0x012C`, its report interval of 1800 s and measuring interval of
+300 s (section 5.2), and the RS sends the empty "done" response. Every RS
 gets this once per boot. After that the CC answers with `0x10` again. The round takes 1–10
 minutes, because it waits for the polls.
 
@@ -541,12 +592,13 @@ In this answer:
 
 **It means "stay awake, more is coming".** After a `0x10` answer the RS goes back to sleep
 immediately; a request sent 5 ms later is not even MAC-ACKed. After a `0x50` answer it keeps
-listening, and a request about 100 ms later gets a reply. The CC uses `0x50` when it has
-something more for that RS, as in the boot round.
+listening, *inferred* for about 11 s (5.2), and a request about 100 ms later gets a reply. The CC
+uses `0x50` when it has something more for that RS, as in the boot round.
 
-At times a CC answered every RS with `0x50` for many hours. The RS poll rate was higher in that
-period, and why the CC did this is not known. Either way, the values are what count: `0x7003` and
-`0x03F0` give the room's state, whichever sub-protocol carries them.
+For more than a day a CC answered with `0x50` every RS that it had put on a short report
+interval (5.2), and with `0x10` the one that it had not. Why it did this is not known. Either
+way, the values are what count: `0x7003` and `0x03F0` give the room's state, whichever
+sub-protocol carries them.
 
 ### 5.5 Manual holds: comfort, away, frost - **confirmed**
 
@@ -735,11 +787,11 @@ sentinel.** An RS being re-included, or one reporting during a CC reboot, was se
 | `0x0306` | 2 | second copy of `0x0302`; read-only, never seen to differ | **confirmed** |
 | `0x0307` | 2 | second copy of `0x0303`; read-only, never seen to differ | **confirmed** |
 | `0x030F` | 1 | battery percent (observed 64–100; `0` only alongside the `0x0300` sentinel) | *inferred* |
-| `0x0320` | 2 | written to every RS at boot (`0x0708`) | unknown |
-| `0x0321` | 2 | written to every RS at boot (`0x012C`) | unknown |
-| `0x0322` | 2 | read by RS units alongside `0x0320` | unknown |
+| `0x0320` | 2 | **RS report interval, seconds** (section 5.2). Written to every RS at boot as 1800 (`0x0708`) | **confirmed** |
+| `0x0321` | 2 | **RS measuring interval, seconds** (section 5.2): how often it checks for a change of 0.20 °C, which it reports early. Written to every RS at boot as 300 (`0x012C`) | *inferred* |
+| `0x0322` | 2 | read by RS units alongside `0x0320`; no answer from the CC captured | unknown |
 | `0x0323` | 2 | always 40 | unknown |
-| `0x0324` | 2 | read by RS units alongside `0x0320` | unknown |
+| `0x0324` | 2 | read by RS units alongside `0x0320`; no answer from the CC captured | unknown |
 | `0x0325` | 2 | always 50 = **0.50 °C**. One button press moves `0x0301` by 50, and every setpoint change seen is a multiple of 50 | step **confirmed**; that this register sets it *inferred* |
 | `0x0326` | 2 | always 0 | unknown |
 | `0x0327` | 2 | always 0 | unknown |
@@ -909,8 +961,8 @@ came back. A kept demand would have held it level.
 - **Floor minimums are lost with it**, since the FT knows nothing about them.
 - **When the CC returns, it zeroes every FT before computing anything** (the boot walk, section
   5.3). Worth copying: push 0, then compute, rather than replay stale demand.
-- **RS units retry hard** while the CC is silent, at about three times the normal rate, which
-  costs battery.
+- **RS units retry hard** while the CC is silent, at about three times the rate they polled at
+  before, which costs battery.
 
 ### 9.2 Lost-node recovery - **confirmed**
 
@@ -1041,8 +1093,8 @@ The CC passes each room's floor temperature on to its RS, in `0x0304` of the rea
 every `0x50`/`0x10` routine answer. A room's floor temperature is therefore available even when
 its FT's own `0x0304` replies are never heard. One FT in the reference installation never
 answered a `0x0304` read in any capture, and its floor temperature was still known from its RS.
-While RS units poll fast (every 1.5–2 minutes), this channel even updates more often than the
-FT's own 4-minute poll.
+While RS units are on a short report interval (section 5.2), this channel even updates more often
+than the FT's own 4-minute poll.
 
 ### 10.6 How to identify an unknown node
 
@@ -1068,12 +1120,18 @@ comparing the floor temperatures each RS is served (section 10.5) with what the 
     setpoint) and press its RS buttons during the hold to capture a read-block.
   - If `0x0305` follows the hold while `0x0301` keeps the user's value, the banks are two
     different things. If both still agree, they are a true duplicate.
-- The constant and unknown registers in section 7, especially `0x0320`–`0x0327`. Most are
-  probably schedule and configuration fields.
+- The constant and unknown registers in section 7, especially `0x0322`–`0x0324`, `0x0326` and
+  `0x0327`. Most are probably configuration fields.
+- **Where the RS's 0.20 °C threshold comes from** (section 5.2): fixed in the RS, or one of
+  `0x0322`, `0x0323` (always 40) and `0x0324`.
+  - **The experiment:** let a replacement CC write or serve other values, and look at the change in
+    temperature at the early reports.
+- Whether an RS accepts other values of `0x0320` and `0x0321` than those seen, and what a shorter
+  measuring interval costs in battery.
 - Sub-protocol `0x90`, seen at the end of incomplete setups and at removal (section 8.4), and
   the `TYPE 0x06`/`0x07` exchange that follows the key.
-- What makes the CC answer with `0x50` rather than `0x10` for long periods, and what sets the
-  RS report rate.
+- What makes the CC put its RS units on short report intervals, and answer them with `0x50`, for
+  long periods (sections 5.2 and 5.4).
 - Whether a change between two non-zero demands takes effect mid-period on the FT, and what
   offsets the FTs' 20-minute periods from each other.
 
